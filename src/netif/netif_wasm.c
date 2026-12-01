@@ -14,6 +14,10 @@
 static struct netif netif_wasm;
 struct netif* netif_default = NULL;
 static int ip_changed_pending = 0;
+/* Set by the chiwawa after-restore hook. The SPDP thread consumes it and
+ * re-probes the local IP, because chiwawa re-runs an interrupted receive
+ * instead of returning EINTR. */
+static int restore_refresh_pending = 0;
 
 static int
 probe_local_ip(in_addr_t *local_ip)
@@ -120,6 +124,22 @@ int
 netif_wasm_take_ip_changed(void)
 {
   return __atomic_exchange_n(&ip_changed_pending, 0, __ATOMIC_SEQ_CST);
+}
+
+/* chiwawa calls this export after it restores the state and before the
+ * other threads resume (--hook after-restore). Other threads may still hold
+ * locks here, so it only sets a flag. */
+__attribute__((export_name("chiwawa_after_restore")))
+void
+chiwawa_after_restore(void)
+{
+  __atomic_store_n(&restore_refresh_pending, 1, __ATOMIC_SEQ_CST);
+}
+
+int
+netif_wasm_take_restore_refresh(void)
+{
+  return __atomic_exchange_n(&restore_refresh_pending, 0, __ATOMIC_SEQ_CST);
 }
 
 struct netif* netif_wasm_get(uint32_t ipaddr)

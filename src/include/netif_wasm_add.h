@@ -12,6 +12,8 @@ extern int netif_wasm_add(const char* ipaddr, const char* netmask);
  * failure. */
 extern int netif_wasm_refresh(void);
 extern int netif_wasm_take_ip_changed(void);
+/* Returns 1 once after the chiwawa after-restore hook ran, otherwise 0. */
+extern int netif_wasm_take_restore_refresh(void);
 
 #ifdef __cplusplus
 }
