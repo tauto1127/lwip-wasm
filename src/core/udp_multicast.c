@@ -68,7 +68,9 @@ int udp_mc_bind_addr(UdpMcInfoType* info, uint32_t groupaddr)
 
   //bind multicast addr on local ipaddr
   info->multicast_request.imr_multiaddr.s_addr = groupaddr;
-  info->multicast_request.imr_interface.s_addr = info->local_ipaddr.addr;
+  /* Let the OS pick the interface. A runtime replays this option on restore,
+   * and a recorded source IP does not exist on another host. */
+  info->multicast_request.imr_interface.s_addr = INADDR_ANY;
   int rc = setsockopt(info->sd, IPPROTO_IP, IP_ADD_MEMBERSHIP,
                       (void*)&info->multicast_request, sizeof(struct ip_mreq));
   if (rc < 0) {
