@@ -14,10 +14,11 @@
 static struct netif netif_wasm;
 struct netif* netif_default = NULL;
 static int ip_changed_pending = 0;
-/* Set by the chiwawa after-restore hook. The SPDP thread consumes it and
- * re-probes the local IP, because chiwawa re-runs an interrupted receive
- * instead of returning EINTR. */
-static int restore_refresh_pending = 0;
+/* Set by the chiwawa after-restore hook. The SPDP thread waits on it and
+ * consumes it to re-probe the local IP, because chiwawa re-runs an
+ * interrupted receive instead of returning EINTR. Keep this 4-byte aligned:
+ * memory.atomic.wait32 operates on this address. */
+static int32_t restore_refresh_pending __attribute__((aligned(4))) = 0;
 
 static int
 probe_local_ip(in_addr_t *local_ip)
@@ -140,6 +141,23 @@ int
 netif_wasm_take_restore_refresh(void)
 {
   return __atomic_exchange_n(&restore_refresh_pending, 0, __ATOMIC_SEQ_CST);
+}
+
+int
+netif_wasm_wait_restore_refresh(uint32_t timeout_ms)
+{
+  int32_t pending =
+      __atomic_load_n(&restore_refresh_pending, __ATOMIC_SEQ_CST);
+  if (pending == 0) {
+    /* memory.atomic.wait32 takes nanoseconds. chiwawa re-executes a thread
+     * parked here after a restore, so the hook's store is visible when the
+     * wait instruction is replayed. */
+    (void)__builtin_wasm_memory_atomic_wait32(
+        &restore_refresh_pending, 0,
+        (uint64_t)timeout_ms * 1000000ULL);
+    pending = __atomic_load_n(&restore_refresh_pending, __ATOMIC_SEQ_CST);
+  }
+  return pending;
 }
 
 struct netif* netif_wasm_get(uint32_t ipaddr)

@@ -1,6 +1,8 @@
 #ifndef _NETIF_WASM_ADD_H_
 #define _NETIF_WASM_ADD_H_
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -14,6 +16,10 @@ extern int netif_wasm_refresh(void);
 extern int netif_wasm_take_ip_changed(void);
 /* Returns 1 once after the chiwawa after-restore hook ran, otherwise 0. */
 extern int netif_wasm_take_restore_refresh(void);
+/* Wait until the chiwawa after-restore hook sets the refresh flag, or until
+ * timeout_ms elapses. Returns immediately when the flag is already set;
+ * returns the flag value (nonzero means a refresh is pending). */
+extern int netif_wasm_wait_restore_refresh(uint32_t timeout_ms);
 
 #ifdef __cplusplus
 }
