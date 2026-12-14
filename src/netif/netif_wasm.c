@@ -8,10 +8,6 @@
 #ifdef __wasi__
 #include <wasi_socket_ext.h>
 #else
-/* Native Linux: park on a futex where the Wasm build uses
- * memory.atomic.wait32. */
-#include <linux/futex.h>
-#include <sys/syscall.h>
 #include <time.h>
 #endif
 
@@ -168,15 +164,13 @@ netif_wasm_wait_restore_refresh(uint32_t timeout_ms)
         &restore_refresh_pending, 0,
         (uint64_t)timeout_ms * 1000000ULL);
 #else
-    /* Same contract as memory.atomic.wait32: sleep while the value is 0, up
-     * to timeout_ms (relative, CLOCK_MONOTONIC). Nothing wakes it natively,
-     * so this is the 1 s SPDP period. */
-    struct timespec timeout = {
+    /* A native build has no restore, so nothing sets the flag and nothing
+     * needs to wake this thread early: sleep for the SPDP period. */
+    struct timespec period = {
         .tv_sec = (time_t)(timeout_ms / 1000U),
         .tv_nsec = (long)(timeout_ms % 1000U) * 1000000L,
     };
-    (void)syscall(SYS_futex, &restore_refresh_pending, FUTEX_WAIT_PRIVATE, 0,
-                  &timeout, NULL, 0);
+    (void)nanosleep(&period, NULL);
 #endif
     pending = __atomic_load_n(&restore_refresh_pending, __ATOMIC_SEQ_CST);
   }
