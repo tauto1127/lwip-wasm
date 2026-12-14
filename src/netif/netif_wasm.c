@@ -5,7 +5,15 @@
 #include <stdio.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef __wasi__
 #include <wasi_socket_ext.h>
+#else
+/* Native Linux: park on a futex where the Wasm build uses
+ * memory.atomic.wait32. */
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <time.h>
+#endif
 
 #define DISCOVERY_MULTICAST_IP "239.255.0.1"
 #define DISCOVERY_MULTICAST_PORT 7400
@@ -129,8 +137,11 @@ netif_wasm_take_ip_changed(void)
 
 /* chiwawa calls this export after it restores the state and before the
  * other threads resume (--hook after-restore). Other threads may still hold
- * locks here, so it only sets a flag. */
+ * locks here, so it only sets a flag. A native build has no restore, so
+ * nothing calls it there. */
+#ifdef __wasm__
 __attribute__((export_name("chiwawa_after_restore")))
+#endif
 void
 chiwawa_after_restore(void)
 {
@@ -152,9 +163,21 @@ netif_wasm_wait_restore_refresh(uint32_t timeout_ms)
     /* memory.atomic.wait32 takes nanoseconds. chiwawa re-executes a thread
      * parked here after a restore, so the hook's store is visible when the
      * wait instruction is replayed. */
+#ifdef __wasm__
     (void)__builtin_wasm_memory_atomic_wait32(
         &restore_refresh_pending, 0,
         (uint64_t)timeout_ms * 1000000ULL);
+#else
+    /* Same contract as memory.atomic.wait32: sleep while the value is 0, up
+     * to timeout_ms (relative, CLOCK_MONOTONIC). Nothing wakes it natively,
+     * so this is the 1 s SPDP period. */
+    struct timespec timeout = {
+        .tv_sec = (time_t)(timeout_ms / 1000U),
+        .tv_nsec = (long)(timeout_ms % 1000U) * 1000000L,
+    };
+    (void)syscall(SYS_futex, &restore_refresh_pending, FUTEX_WAIT_PRIVATE, 0,
+                  &timeout, NULL, 0);
+#endif
     pending = __atomic_load_n(&restore_refresh_pending, __ATOMIC_SEQ_CST);
   }
   return pending;

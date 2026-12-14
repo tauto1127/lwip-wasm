@@ -39,6 +39,10 @@ endif()
 message(STATUS "LWIP_DIR " ${LWIP_DIR})
 message(STATUS "LWIP_CORE_DIR " ${LWIP_CORE_DIR})
 
+# The WAMR socket extension maps BSD sockets onto WAMR's host imports. A native
+# Linux build uses the libc socket calls directly and needs none of it.
+set(LWIP_TARGETS lwip)
+if(CMAKE_TOOLCHAIN_FILE MATCHES "wasi-sdk")
 if(NOT DEFINED WAMR_ROOT)
   set(WAMR_ROOT "${PROJECT_SOURCE_DIR}/../third_party/wamr")
 endif()
@@ -58,6 +62,8 @@ set(WAMR_SOCKET_INCLUDE_DIR
     "${WAMR_ROOT}/core/iwasm/libraries/lib-socket/inc")
 set_property(TARGET socket_wasi_ext PROPERTY INTERFACE_INCLUDE_DIRECTORIES
     "$<BUILD_INTERFACE:${WAMR_SOCKET_INCLUDE_DIR}>")
+list(APPEND LWIP_TARGETS socket_wasi_ext)
+endif()
 
 add_library(
 	lwip STATIC
@@ -65,7 +71,9 @@ add_library(
 	${lwip_core_SRCS}
 )
 
-target_link_libraries(lwip socket_wasi_ext)
+if(TARGET socket_wasi_ext)
+	target_link_libraries(lwip socket_wasi_ext)
+endif()
 
 target_include_directories(
 	lwip
@@ -98,7 +106,7 @@ install(
 )
 
 install(
-	TARGETS lwip socket_wasi_ext
+	TARGETS ${LWIP_TARGETS}
 	DESTINATION     ${INSTALL_CMAKE_DIR} 
 	EXPORT lwip-export
     LIBRARY         DESTINATION lib
